@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <style>
+    :root{font-family:ui-sans-serif,system-ui,sans-serif;color:var(--color,#20232a)}
+    body{margin:0;padding:12px}
+    .top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
+    .count{font-size:12px;opacity:.7}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
+    button{font:inherit;text-align:left;padding:12px;border:1px solid var(--border-color,#ddd);border-radius:12px;background:var(--card-background,#fff);color:inherit;cursor:pointer}
+    button:hover,button:focus-visible{border-color:var(--primary,#635bff);outline:none}
+    strong{display:block;margin-bottom:5px;font-size:14px}
+    small{display:block;line-height:1.45;opacity:.75}
+    pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.5;max-height:340px;overflow:auto}
+    .detail{display:none;border:1px solid var(--border-color,#ddd);border-radius:12px;padding:12px;margin-top:12px}
+  </style>
+</head>
+<body>
+  <div class="top"><strong>VibeCorp specialist agents</strong><span id="count" class="count">Connecting…</span></div>
+  <div id="agents" class="grid"></div>
+  <section id="detail" class="detail"><strong id="title"></strong><small id="summary"></small><pre id="content"></pre></section>
+<script>
+  let rpcId=0;
+  const pending=new Map();
+  const notify=(method,params)=>parent.postMessage({jsonrpc:"2.0",method,params},"*");
+  const request=(method,params)=>new Promise((resolve,reject)=>{
+    const id=++rpcId; pending.set(id,{resolve,reject});
+    parent.postMessage({jsonrpc:"2.0",id,method,params},"*");
+  });
+  addEventListener("message",(event)=>{
+    if(event.source!==parent||event.data?.jsonrpc!=="2.0")return;
+    const message=event.data;
+    if(typeof message.id==="number"){
+      const item=pending.get(message.id); if(!item)return; pending.delete(message.id);
+      if(message.error)item.reject(message.error); else item.resolve(message.result);
+    }
+  });
+  async function callTool(name,args){
+    return request("tools/call",{name,arguments:args});
+  }
+  function showAgents(agents){
+    const root=document.querySelector("#agents"); root.replaceChildren();
+    document.querySelector("#count").textContent=agents.length+" agents";
+    for(const agent of agents){
+      const button=document.createElement("button");
+      const strong=document.createElement("strong"); strong.textContent=agent.title;
+      const small=document.createElement("small"); small.textContent=agent.summary;
+      button.append(strong,small);
+      button.addEventListener("click",async()=>{
+        const result=await callTool("vibecorp_get_agent",{agent_id:agent.id});
+        const item=result.structuredContent?.agent;
+        if(!item)return;
+        document.querySelector("#title").textContent=item.title;
+        document.querySelector("#summary").textContent=item.summary;
+        document.querySelector("#content").textContent=item.content;
+        document.querySelector("#detail").style.display="block";
+      });
+      root.append(button);
+    }
+  }
+  (async()=>{
+    await request("ui/initialize",{appInfo:{name:"vibecorp-agents",version:"0.1.0"},appCapabilities:{},protocolVersion:"2026-01-26"});
+    notify("ui/notifications/initialized",{});
+    const result=await callTool("vibecorp_list_agents",{});
+    showAgents(result.structuredContent?.agents||[]);
+  })().catch((error)=>{document.querySelector("#count").textContent="Could not load agents";console.error(error);});
+</script>
+</body>
+</html>
